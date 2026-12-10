@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    font-family: 'IBM Plex Sans Arabic', 'Cairo', Tahoma, Arial, system-ui, sans-serif;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: 'Cairo', 'IBM Plex Sans Arabic', Tahoma, Arial, system-ui, sans-serif;
+  }
+}
+
+.font-mono-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-code {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Isolated hex-only, clean paper styling for html2pdf / html2canvas */
+#pdf-render-target,
+#pdf-render-target * {
+  box-sizing: border-box;
+  font-family: Tahoma, 'Segoe UI', Arial, sans-serif;
+  border-color: #cbd5e1;
+  letter-spacing: 0px;
+  word-spacing: 2.5px;
+}
+
+#pdf-render-target {
+  width: 730px;
+  margin: 0 auto;
+  background-color: #ffffff;
+  color: #0f172a;
+  padding: 24px;
+  direction: rtl;
+  text-align: right;
+  line-height: 1.85;
+  unicode-bidi: embed;
+}
+
+.pdf-section {
+  margin-bottom: 20px;
+  page-break-inside: avoid;
+}
+
+.pdf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-top: 8px;
+  color: #0f172a;
+}
+
+.pdf-table th,
+.pdf-table td {
+  border: 1px solid #cbd5e1;
+  padding: 8px 10px;
+  text-align: right;
+  line-height: 1.8;
+}
+
+.pdf-table th {
+  background-color: #f8fafc;
+  color: #1e293b;
+  font-weight: 700;
+}
+
+/* Print area rules */
+#print-area {
+  display: none;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #print-area,
+  #print-area * {
+    visibility: visible;
+  }
+  #print-area {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 12px;
+    background: #ffffff;
+    color: #0f172a;
+    direction: rtl;
+  }
+  .print-qr-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+  .print-qr-item {
+    border: 1px solid #0f172a;
+    border-radius: 8px;
+    padding: 10px;
+    text-align: center;
+    page-break-inside: avoid;
+  }
+  .print-qr-item img {
+    margin: 6px auto !important;
+    display: block !important;
+  }
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+  }
+  .print-table th,
+  .print-table td {
+    border: 1px solid #334155;
+    padding: 6px 8px;
+    text-align: right;
+    font-size: 12px;
+  }
+}

@@ -1,0 +1,161 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function emailDocId(email) {
+      return hashing.sha256(email.lower().toUtf8()).toHexString().lower();
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == '3klawy12@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isAuthorizedDoctor() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/allowed_doctors/$(emailDocId(request.auth.token.email)))
+      );
+    }
+
+    function isAuthorizedOwner(userId) {
+      return isOwner(userId) && isAuthorizedDoctor();
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAllowedDoctor(data, emailHash) {
+      return data.keys().hasAll(['emailHash', 'email', 'addedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['emailHash', 'email', 'doctorName', 'addedByUid', 'createdAt']) &&
+        isValidId(emailHash) &&
+        data.emailHash is string && data.emailHash.size() == 64 && data.emailHash == emailHash &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        (!data.keys().hasAny(['doctorName']) || (data.doctorName is string && data.doctorName.size() <= 120)) &&
+        isValidId(data.addedByUid) &&
+        data.addedByUid == request.auth.uid &&
+        data.createdAt == request.time;
+    }
+
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        data.role in ['user', 'doctor', 'admin'] &&
+        (data.role != 'admin' || isAdmin()) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidWorkspace(data, userId) {
+      return data.keys().hasAll(['ownerId', 'settings', 'groups', 'students', 'groupSessions', 'archivedYears', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'settings', 'doctors', 'activeDoctorId', 'groups', 'students', 'groupSessions', 'archivedYears', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.settings is map &&
+        data.groups is list && data.groups.size() <= 200 &&
+        data.students is list && data.students.size() <= 1000 &&
+        data.groupSessions is map &&
+        data.archivedYears is list && data.archivedYears.size() <= 50 &&
+        (!data.keys().hasAny(['doctors']) || (data.doctors is list && data.doctors.size() <= 100)) &&
+        (!data.keys().hasAny(['activeDoctorId']) || (data.activeDoctorId is string && data.activeDoctorId.size() <= 128)) &&
+        data.updatedAt == request.time;
+    }
+
+    // Connection check document (read-only for signed-in client bootstrap)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Admin Registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == adminUid;
+      allow update: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == existing().uid;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // Admin-Managed Doctor Email Allowlist
+    match /allowed_doctors/{emailHash} {
+      allow get: if isValidId(emailHash) && (
+        isAdmin() ||
+        (isSignedIn() && request.auth.token.email is string && emailHash == emailDocId(request.auth.token.email))
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(emailHash) && isAdmin() && isValidAllowedDoctor(incoming(), emailHash);
+      allow update: if isValidId(emailHash) && isAdmin() && isValidAllowedDoctor(incoming(), emailHash) && incoming().emailHash == existing().emailHash;
+      allow delete: if isValidId(emailHash) && isAdmin();
+    }
+
+    // Private User Profile (PII isolated per user & requires admin authorization)
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && (isAuthorizedOwner(userId) || isAdmin());
+      allow list: if isValidId(userId) && isOwner(userId) && existing().uid == userId;
+      allow create: if isValidId(userId) && isValidId(docId) && (isAuthorizedOwner(userId) || isAdmin()) && isValidUserPrivateProfile(incoming(), userId);
+      allow update: if isValidId(userId) && isValidId(docId) && isValidUserPrivateProfile(incoming(), userId) && (
+        isAdmin() ||
+        (isAuthorizedOwner(userId) && incoming().uid == existing().uid && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isValidId(docId) && (isAuthorizedOwner(userId) || isAdmin());
+    }
+
+    // Self-Storage Cloud Workspaces (Strictly isolated per authorized user)
+    match /users/{userId}/workspaces/{workspaceId} {
+      allow get: if isValidId(userId) && isValidId(workspaceId) && (isAuthorizedOwner(userId) || isAdmin());
+      allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == userId;
+      allow create: if isValidId(userId) && isValidId(workspaceId) && (isAuthorizedOwner(userId) || isAdmin()) && isValidWorkspace(incoming(), userId);
+      allow update: if isValidId(userId) && isValidId(workspaceId) && isValidWorkspace(incoming(), userId) && (
+        isAdmin() ||
+        (
+          isAuthorizedOwner(userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'doctors', 'activeDoctorId', 'groups', 'students', 'groupSessions', 'archivedYears', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && isValidId(workspaceId) && (isAuthorizedOwner(userId) || isAdmin());
+    }
+  }
+}

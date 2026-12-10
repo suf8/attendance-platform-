@@ -1,0 +1,6 @@
+{
+  "name": "نظام حضور وغياب طلاب الجامعة",
+  "description": "نظام متكامل لإدارة حضور وغياب طلاب الجامعة عبر QR Code مع تقارير PDF وتخطيط القلب الشهري ECG وأرشيف السنوات الدراسية.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}
